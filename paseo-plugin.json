@@ -1,6 +1,9 @@
 {
   "id": "paseo-repo-tree",
-  "media": [],
+  "media": [
+    "https://r2.xynocast.com/files/paseo-repo-tree/window-v1.webp",
+    "https://r2.xynocast.com/files/paseo-repo-tree/panel-v1.webp"
+  ],
   "requirements": {
     "paseo": ">=0.18.2"
   },

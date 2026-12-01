@@ -213,7 +213,7 @@ function RepoMarks({ path, fallback }: { path: string; fallback: RepoStatus | nu
   if (status.error) return <Text style={[s.mark, { color: theme.colors.statusDanger }]} numberOfLines={1}>error</Text>;
   return (
     <>
-      <Text style={[s.mark, { color: theme.colors.foregroundMuted }]} numberOfLines={1}>{status.branch}</Text>
+      <Text style={[s.branch, { color: theme.colors.foregroundMuted }]} numberOfLines={1}>{status.branch}</Text>
       {status.ahead > 0 && <Text style={[s.mark, { color: theme.colors.statusSuccess }]}>↑{status.ahead}</Text>}
       {status.behind > 0 && <Text style={[s.mark, { color: theme.colors.statusDanger }]}>↓{status.behind}</Text>}
       {!status.upstream && <Text style={[s.mark, { color: theme.colors.foregroundMuted }]}>⊘</Text>}
@@ -235,7 +235,7 @@ function RollUp({ dir }: { dir: string }) {
   const s = rowStyles(theme, tree.compact);
   return (
     <>
-      <Text style={[s.mark, { color: theme.colors.foregroundMuted }]}>{inside.length} repo{inside.length === 1 ? "" : "s"}</Text>
+      <Text style={[s.branch, { color: theme.colors.foregroundMuted }]}>{inside.length} repo{inside.length === 1 ? "" : "s"}</Text>
       {ahead > 0 && <Text style={[s.mark, { color: theme.colors.statusSuccess }]}>↑{ahead}</Text>}
       {behind > 0 && <Text style={[s.mark, { color: theme.colors.statusDanger }]}>↓{behind}</Text>}
       {changed > 0 && <Text style={[s.mark, { color: theme.colors.statusWarning }]}>●{changed}</Text>}
@@ -287,11 +287,14 @@ function rowStyles(theme: Theme, compact: boolean) {
     row: {
       flexDirection: "row" as const, alignItems: "center" as const, gap: 6,
       paddingRight: 10, minHeight: compact ? 32 : 26,
+      // No browser focus ring on tree rows (it drew an accent line after a click).
+      outlineWidth: 0,
     },
     hover: { backgroundColor: theme.colors.surface1 },
     name: { fontSize: 13, flexShrink: 1 },
     marks: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6, marginLeft: "auto" as const, paddingLeft: 8, flexShrink: 1 },
-    mark: { fontSize: 11 },
-    code: { fontSize: 11, fontWeight: "600" as const, width: 12, textAlign: "center" as const },
+    mark: { fontSize: 12 },
+    branch: { fontSize: 12, marginRight: 4 },
+    code: { fontSize: 12, fontWeight: "600" as const, width: 12, textAlign: "center" as const },
   };
 }
