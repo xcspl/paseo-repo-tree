@@ -91,9 +91,9 @@ export function ReposPanel({ theme, layout, workspaceId, tab }: Props) {
     setRefreshing(true);
     try {
       const data = await rpcs.scan({ root, depth: 3, fresh: true });
-      queryClient.setQueryData(["git-tree", "scan", root], data);
-      await queryClient.invalidateQueries({ queryKey: ["git-tree", "list"] });
-      await queryClient.invalidateQueries({ queryKey: ["git-tree", "detail"] });
+      queryClient.setQueryData(["repo-tree", "scan", root], data);
+      await queryClient.invalidateQueries({ queryKey: ["repo-tree", "list"] });
+      await queryClient.invalidateQueries({ queryKey: ["repo-tree", "detail"] });
     } catch {
       toast.error("Could not refresh");
     } finally {

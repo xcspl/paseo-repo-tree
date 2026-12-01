@@ -1,8 +1,8 @@
-Git Tree is a file tree that shows git status. It suits a workspace that is a folder of projects, such as `~/code` with a dozen repositories in it, where Paseo's own Files tree shows no git information for the repos inside.
+Repo Tree is a file tree that shows git status. It suits a workspace that is a folder of projects, such as `~/code` with a dozen repositories in it, where Paseo's own Files tree shows no git information for the repos inside.
 
 ## What you see
 
-- **Git Tree panel** in the Explorer (open it with *Open Git Tree* in the Command Center). It looks and browses like the Files tree. A repository folder shows its branch and marks for commits ahead of upstream (`↑n`), behind (`↓n`), no upstream branch (`⊘`) and changed files (`●n`). A plain folder that contains repositories shows how many it holds and how many need attention. Inside a repository, changed files are coloured and lettered: `M` modified, `U` untracked, `A` added, `D` deleted; folders with changes get a dot.
+- **Repo Tree panel** in the Explorer (open it with *Open Repo Tree* in the Command Center). It looks and browses like the Files tree. A repository folder shows its branch and marks for commits ahead of upstream (`↑n`), behind (`↓n`), no upstream branch (`⊘`) and changed files (`●n`). A plain folder that contains repositories shows how many it holds and how many need attention. Inside a repository, changed files are coloured and lettered: `M` modified, `U` untracked, `A` added, `D` deleted; folders with changes get a dot.
 - **Sidebar badges** under a workspace that holds two or more repositories: how many have changes, how many are ahead or behind, or `N clean`.
 
 Clicking a folder expands it; the expanded folders are remembered per tab. Clicking a file opens it in Paseo's editor on Paseo 0.18.3 and later; on older versions it copies the file's path. Long-press any row to copy its path.

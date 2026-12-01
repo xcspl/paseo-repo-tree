@@ -6,7 +6,7 @@ import { listDirRpc, repoDetailRpc, scanReposRpc } from "../shared/repos";
 export function useRepoScan(root: string | null | undefined, refetchInterval: number) {
   const scan = useRpc(scanReposRpc);
   return useQuery({
-    queryKey: ["git-tree", "scan", root],
+    queryKey: ["repo-tree", "scan", root],
     queryFn: () => scan({ root: root as string, depth: 3 }),
     enabled: Boolean(root),
     refetchInterval,
@@ -17,7 +17,7 @@ export function useRepoScan(root: string | null | undefined, refetchInterval: nu
 export function useDirListing(dir: string, enabled: boolean) {
   const list = useRpc(listDirRpc);
   return useQuery({
-    queryKey: ["git-tree", "list", dir],
+    queryKey: ["repo-tree", "list", dir],
     queryFn: () => list({ dir }),
     enabled,
     refetchInterval: enabled ? 20_000 : false,
@@ -28,7 +28,7 @@ export function useDirListing(dir: string, enabled: boolean) {
 export function useRepoDetail(repo: string | null, enabled: boolean) {
   const detail = useRpc(repoDetailRpc);
   return useQuery({
-    queryKey: ["git-tree", "detail", repo],
+    queryKey: ["repo-tree", "detail", repo],
     queryFn: () => detail({ repo: repo as string }),
     enabled: enabled && Boolean(repo),
     refetchInterval: enabled ? 15_000 : false,

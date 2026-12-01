@@ -19,7 +19,7 @@ export const repoStatusSchema = z.object({
 export type RepoStatus = z.infer<typeof repoStatusSchema>;
 
 export const scanReposRpc = defineRpc({
-  name: "gittree.scan",
+  name: "repotree.scan",
   input: z.object({
     root: z.string(),
     /** How many folder levels below the root to look for repos (default 2). */
@@ -46,14 +46,14 @@ export type Entry = z.infer<typeof entrySchema>;
 
 /** One folder's children, folders first, then files, each sorted by name. */
 export const listDirRpc = defineRpc({
-  name: "gittree.list",
+  name: "repotree.list",
   input: z.object({ dir: z.string() }),
   output: z.object({ dir: z.string(), entries: z.array(entrySchema), truncated: z.boolean() }),
 });
 
 /** Status of the given repos; with `files`, also each changed file's porcelain code. */
 export const repoDetailRpc = defineRpc({
-  name: "gittree.detail",
+  name: "repotree.detail",
   input: z.object({ repo: z.string(), fresh: z.boolean().optional() }),
   output: z.object({
     status: repoStatusSchema,
