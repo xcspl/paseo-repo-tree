@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { RepoStatus } from "../shared/repos";
-import { scanReposRpc } from "../shared/repos";
+import { listDirRpc, repoDetailRpc, scanReposRpc } from "../shared/repos";
 
 // Folders never worth walking into: build output, dependencies, caches.
 const SKIP = new Set([
@@ -76,7 +76,7 @@ async function findRepos(root: string, depth: number): Promise<{ repos: string[]
   return { repos, truncated: false };
 }
 
-async function repoStatus(root: string, dir: string, fresh: boolean): Promise<RepoStatus> {
+export async function repoStatus(root: string, dir: string, fresh: boolean): Promise<RepoStatus> {
   const hit = cache.get(dir);
   const rel = path.relative(root, dir) || ".";
   if (!fresh && hit && Date.now() - hit.at < TTL_MS) return { ...hit.status, rel };
@@ -126,4 +126,51 @@ export async function scanRepos({ root, depth, fresh }: RpcInput<typeof scanRepo
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, found.repos.length) }, worker));
   return { root: resolved, repos: results, truncated: found.truncated, scannedAt: new Date().toISOString() };
+}
+
+const MAX_ENTRIES = 2000;
+const MAX_FILES = 2000;
+
+export async function listDir({ dir }: RpcInput<typeof listDirRpc>): Promise<RpcOutput<typeof listDirRpc>> {
+  const resolved = path.resolve(dir);
+  let names: import("node:fs").Dirent[] = [];
+  try {
+    names = await fs.readdir(resolved, { withFileTypes: true });
+  } catch {
+    return { dir: resolved, entries: [], truncated: false };
+  }
+  const truncated = names.length > MAX_ENTRIES;
+  const kept = names.filter((entry) => entry.name !== ".git").slice(0, MAX_ENTRIES);
+  const entries = await Promise.all(
+    kept.map(async (entry) => {
+      const full = path.join(resolved, entry.name);
+      let isDir = entry.isDirectory();
+      if (entry.isSymbolicLink()) {
+        isDir = await fs.stat(full).then((st) => st.isDirectory(), () => false);
+      }
+      const isRepoDir = isDir && !entry.isSymbolicLink() ? await isRepo(full) : false;
+      return { name: entry.name, path: full, kind: isDir ? ("dir" as const) : ("file" as const), isRepo: isRepoDir };
+    }),
+  );
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
+  entries.sort((a, b) => (a.kind === b.kind ? byName(a, b) : a.kind === "dir" ? -1 : 1));
+  return { dir: resolved, entries, truncated };
+}
+
+export async function repoDetail({ repo, fresh }: RpcInput<typeof repoDetailRpc>): Promise<RpcOutput<typeof repoDetailRpc>> {
+  const resolved = path.resolve(repo);
+  const status = await repoStatus(path.dirname(resolved), resolved, fresh === true);
+  const files: Record<string, string> = {};
+  let filesTruncated = false;
+  try {
+    const out = await git(resolved, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal"]);
+    const records = out.split("\0").filter((record) => record.length > 3);
+    filesTruncated = records.length > MAX_FILES;
+    for (const record of records.slice(0, MAX_FILES)) {
+      files[record.slice(3).replace(/\/$/, "")] = record.slice(0, 2);
+    }
+  } catch {
+    // Leave files empty; status.error carries the reason.
+  }
+  return { status, files, filesTruncated };
 }

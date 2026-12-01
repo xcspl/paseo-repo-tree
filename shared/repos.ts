@@ -19,7 +19,7 @@ export const repoStatusSchema = z.object({
 export type RepoStatus = z.infer<typeof repoStatusSchema>;
 
 export const scanReposRpc = defineRpc({
-  name: "subrepos.scan",
+  name: "gittree.scan",
   input: z.object({
     root: z.string(),
     /** How many folder levels below the root to look for repos (default 2). */
@@ -32,5 +32,33 @@ export const scanReposRpc = defineRpc({
     repos: z.array(repoStatusSchema),
     truncated: z.boolean(),
     scannedAt: z.string(),
+  }),
+});
+
+export const entrySchema = z.object({
+  name: z.string(),
+  /** Absolute path. */
+  path: z.string(),
+  kind: z.enum(["dir", "file"]),
+  isRepo: z.boolean(),
+});
+export type Entry = z.infer<typeof entrySchema>;
+
+/** One folder's children, folders first, then files, each sorted by name. */
+export const listDirRpc = defineRpc({
+  name: "gittree.list",
+  input: z.object({ dir: z.string() }),
+  output: z.object({ dir: z.string(), entries: z.array(entrySchema), truncated: z.boolean() }),
+});
+
+/** Status of the given repos; with `files`, also each changed file's porcelain code. */
+export const repoDetailRpc = defineRpc({
+  name: "gittree.detail",
+  input: z.object({ repo: z.string(), fresh: z.boolean().optional() }),
+  output: z.object({
+    status: repoStatusSchema,
+    /** Path relative to the repo → two-letter porcelain code (e.g. " M", "??", "A "). */
+    files: z.record(z.string(), z.string()),
+    filesTruncated: z.boolean(),
   }),
 });

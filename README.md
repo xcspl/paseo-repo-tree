@@ -1,13 +1,13 @@
-# Subfolder Repos for Paseo
+# Git Tree for Paseo
 
-A [Paseo](https://paseo.sh) plugin that shows the git state of every repository inside a workspace folder: branch, ahead/behind upstream, no upstream, and changed files. It adds a **Repos** panel to the Explorer and badges under each workspace in the sidebar.
+A [Paseo](https://paseo.sh) plugin: a file tree that shows git status. Every repository inside the workspace folder, including subfolders, shows its branch, ahead/behind upstream, no upstream and changed files; inside a repo, changed files are marked. It adds a **Git Tree** panel to the Explorer and badges under each workspace in the sidebar.
 
 See [OVERVIEW.md](OVERVIEW.md) for what it shows, how it scans and its limits.
 
 ## Install
 
 ```bash
-paseo plugin add git:OWNER/paseo-subrepos
+paseo plugin add git:OWNER/paseo-git-tree
 ```
 
 Requires Paseo 0.18.2 or later and `git` on the daemon's PATH. Plugins must be enabled under **Settings → Plugins**.
@@ -18,7 +18,7 @@ Requires Paseo 0.18.2 or later and `git` on the daemon's PATH. Plugins must be e
 npm install
 npm run typecheck
 paseo plugin install "$PWD"
-paseo plugin reload paseo-subrepos
+paseo plugin reload paseo-git-tree
 ```
 
 The plugin has no runtime dependencies; `node_modules` is only for type checking.

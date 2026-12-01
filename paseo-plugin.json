@@ -1,9 +1,9 @@
 {
-  "id": "paseo-subrepos",
+  "id": "paseo-git-tree",
   "media": [],
   "requirements": {
     "paseo": ">=0.18.2"
   },
-  "name": "Subfolder Repos",
-  "description": "Git status of every repo in a workspace's subfolders: branch, ahead/behind, no upstream, changed files"
+  "name": "Git Tree",
+  "description": "A file tree that shows git status: branch, ahead/behind and changes for every repo in the workspace, including subfolders"
 }
