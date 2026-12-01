@@ -17,7 +17,7 @@ Clicking a folder expands it, and expanded folders are remembered per tab. Click
 ## Install
 
 ```bash
-paseo plugin add git:OWNER/paseo-git-tree
+paseo plugin add git:xcspl/paseo-git-tree
 ```
 
 Plugins must be enabled under **Settings → Plugins**. Then open a workspace and run **Open Git Tree** from the Command Center (Ctrl+K / Cmd+K).
