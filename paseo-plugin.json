@@ -1,0 +1,9 @@
+{
+  "id": "paseo-subrepos",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.18.2"
+  },
+  "name": "Subfolder Repos",
+  "description": "Git status of every repo in a workspace's subfolders: branch, ahead/behind, no upstream, changed files"
+}
