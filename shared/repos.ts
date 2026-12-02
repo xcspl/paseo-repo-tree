@@ -62,3 +62,54 @@ export const repoDetailRpc = defineRpc({
     filesTruncated: z.boolean(),
   }),
 });
+
+export const commitSummarySchema = z.object({
+  hash: z.string(),
+  shortHash: z.string(),
+  subject: z.string(),
+  author: z.string(),
+  dateIso: z.string(),
+  timestampMs: z.number(),
+});
+
+export type CommitSummary = z.infer<typeof commitSummarySchema>;
+
+export const repoCommitsRpc = defineRpc({
+  name: "repotree.commits",
+  input: z.object({
+    repo: z.string(),
+    limit: z.number().int().min(1).max(100).optional(),
+    fresh: z.boolean().optional(),
+  }),
+  output: z.object({
+    repo: z.string(),
+    commits: z.array(commitSummarySchema),
+    error: z.string().nullable(),
+  }),
+});
+
+export const commitFileSchema = z.object({
+  status: z.string(),
+  path: z.string(),
+});
+
+export const commitDetailRpc = defineRpc({
+  name: "repotree.commit-detail",
+  input: z.object({
+    repo: z.string(),
+    hash: z.string(),
+  }),
+  output: z.object({
+    repo: z.string(),
+    hash: z.string(),
+    shortHash: z.string(),
+    subject: z.string(),
+    body: z.string(),
+    author: z.string(),
+    dateIso: z.string(),
+    files: z.array(commitFileSchema),
+    diff: z.string(),
+    truncated: z.boolean(),
+    error: z.string().nullable(),
+  }),
+});

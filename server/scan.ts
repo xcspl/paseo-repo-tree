@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
-import type { RepoStatus } from "../shared/repos";
-import { listDirRpc, repoDetailRpc, scanReposRpc } from "../shared/repos";
+import type { CommitSummary, RepoStatus } from "../shared/repos";
+import { commitDetailRpc, listDirRpc, repoCommitsRpc, repoDetailRpc, scanReposRpc } from "../shared/repos";
 
 // Folders never worth walking into: build output, dependencies, caches.
 const SKIP = new Set([
@@ -173,4 +173,87 @@ export async function repoDetail({ repo, fresh }: RpcInput<typeof repoDetailRpc>
     // Leave files empty; status.error carries the reason.
   }
   return { status, files, filesTruncated };
+}
+
+const MAX_DIFF_CHARS = 65_536;
+const commitsCache = new Map<string, { at: number; limit: number; commits: CommitSummary[]; error: string | null }>();
+
+export async function repoCommits({
+  repo,
+  limit = 30,
+  fresh,
+}: RpcInput<typeof repoCommitsRpc>): Promise<RpcOutput<typeof repoCommitsRpc>> {
+  const resolved = path.resolve(repo);
+  const hit = commitsCache.get(resolved);
+  if (!fresh && hit && hit.limit >= limit && Date.now() - hit.at < TTL_MS) {
+    return { repo: resolved, commits: hit.commits.slice(0, limit), error: hit.error };
+  }
+  try {
+    const out = await git(resolved, [
+      "log",
+      `-n`,
+      String(limit),
+      "--format=%H%x00%h%x00%s%x00%an%x00%aI%x00%at%x1e",
+    ]);
+    const commits: CommitSummary[] = [];
+    for (const raw of out.split("\x1e")) {
+      const record = raw.trim();
+      if (!record) continue;
+      const [hash = "", shortHash = "", subject = "", author = "", dateIso = "", unixStr = "0"] = record.split("\0");
+      if (!hash) continue;
+      const timestampMs = (Number(unixStr) || 0) * 1000;
+      commits.push({ hash, shortHash, subject, author, dateIso, timestampMs });
+    }
+    commitsCache.set(resolved, { at: Date.now(), limit, commits, error: null });
+    return { repo: resolved, commits, error: null };
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    if (message.includes("does not have any commits yet") || message.includes("bad default revision")) {
+      commitsCache.set(resolved, { at: Date.now(), limit, commits: [], error: null });
+      return { repo: resolved, commits: [], error: null };
+    }
+    return { repo: resolved, commits: [], error: message };
+  }
+}
+
+export async function commitDetail({
+  repo,
+  hash,
+}: RpcInput<typeof commitDetailRpc>): Promise<RpcOutput<typeof commitDetailRpc>> {
+  const resolved = path.resolve(repo);
+  if (!/^[0-9a-f]{4,64}$/i.test(hash)) {
+    return {
+      repo: resolved, hash, shortHash: hash.slice(0, 7), subject: "", body: "",
+      author: "", dateIso: "", files: [], diff: "", truncated: false, error: "Invalid commit hash",
+    };
+  }
+  try {
+    const metaOut = await git(resolved, ["show", "--no-patch", "--format=%H%x00%h%x00%s%x00%b%x00%an%x00%aI", hash]);
+    const [fullHash = hash, shortHash = hash.slice(0, 7), subject = "", body = "", author = "", dateIso = ""] =
+      metaOut.split("\0");
+    const filesOut = await git(resolved, ["diff-tree", "--no-commit-id", "--name-status", "-r", "--root", hash]);
+    const files = filesOut
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const tab = line.indexOf("\t");
+        if (tab === -1) return { status: "M", path: line };
+        return { status: line.slice(0, tab).trim(), path: line.slice(tab + 1).trim() };
+      });
+    const rawDiff = await git(resolved, ["show", "--format=", "--patch", hash]);
+    const truncated = rawDiff.length > MAX_DIFF_CHARS;
+    const diff = truncated ? rawDiff.slice(0, MAX_DIFF_CHARS) : rawDiff;
+    return {
+      repo: resolved, hash: fullHash.trim(), shortHash: shortHash.trim(),
+      subject: subject.trim(), body: body.trim(), author: author.trim(), dateIso: dateIso.trim(),
+      files, diff, truncated, error: null,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    return {
+      repo: resolved, hash, shortHash: hash.slice(0, 7), subject: "", body: "",
+      author: "", dateIso: "", files: [], diff: "", truncated: false, error: message,
+    };
+  }
 }

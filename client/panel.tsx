@@ -1,19 +1,23 @@
 import type { PluginPanelProps, PluginWorkspacePanelParams } from "@getpaseo/plugin/client";
 import { useTabState, useWorkspace } from "@getpaseo/plugin/client";
-import { copyText, Icon, Loading, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, Loading, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, type ViewStyle } from "react-native";
 import { z } from "zod";
-import type { Entry, RepoStatus } from "../shared/repos";
+import type { CommitSummary, Entry, RepoStatus } from "../shared/repos";
 import { workspaceLayout } from "./host";
-import { useDirListing, useRepoDetail, useRepoScan, useRpcs } from "./query";
+import { useCommitDetail, useDirListing, useRepoCommits, useRepoDetail, useRepoScan, useRpcs } from "./query";
 
 type Props = PluginPanelProps<PluginWorkspacePanelParams>;
 type Theme = Props["theme"];
 
 const INDENT = 12;
-const tabSchema = z.object({ expanded: z.array(z.string()) });
+const tabSchema = z.object({
+  expanded: z.array(z.string()),
+  selectedRepo: z.string().optional(),
+  historyOpen: z.boolean().optional(),
+});
 
 interface RepoContext {
   root: string;
@@ -28,7 +32,7 @@ interface TreeContextValue {
   statusByPath: Map<string, RepoStatus>;
   repos: RepoStatus[];
   expanded: Set<string>;
-  toggle(path: string): void;
+  toggle(path: string, selectAsRepo?: boolean): void;
   openFile(path: string): void;
   copy(path: string): void;
 }
@@ -46,7 +50,7 @@ export function ReposPanel({ theme, layout, workspaceId, tab }: Props) {
   const rpcs = useRpcs();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [state, setState] = useTabState(tab, tabSchema, { expanded: [] });
+  const [state, setState] = useTabState(tab, tabSchema, { expanded: [], historyOpen: true });
   const [refreshing, setRefreshing] = useState(false);
   const expanded = useMemo(() => new Set(state.expanded), [state.expanded]);
 
@@ -54,15 +58,23 @@ export function ReposPanel({ theme, layout, workspaceId, tab }: Props) {
   const statusByPath = useMemo(() => new Map(repos.map((repo) => [repo.path, repo])), [repos]);
   const rootIsRepo = Boolean(root && statusByPath.has(root));
   const rootDetail = useRepoDetail(rootIsRepo ? (root as string) : null, rootIsRepo);
+  const selectedRepoPath = useMemo(() => {
+    if (state.selectedRepo && statusByPath.has(state.selectedRepo)) return state.selectedRepo;
+    return repos[0]?.path ?? null;
+  }, [state.selectedRepo, statusByPath, repos]);
 
   const toggle = useCallback(
-    (path: string) => {
+    (path: string, selectAsRepo = false) => {
       const next = new Set(expanded);
       if (next.has(path)) next.delete(path);
       else next.add(path);
-      setState({ expanded: [...next] });
+      setState({
+        ...state,
+        expanded: [...next],
+        ...(selectAsRepo ? { selectedRepo: path } : {}),
+      });
     },
-    [expanded, setState],
+    [expanded, setState, state],
   );
 
   const copy = useCallback(
@@ -94,6 +106,7 @@ export function ReposPanel({ theme, layout, workspaceId, tab }: Props) {
       queryClient.setQueryData(["repo-tree", "scan", root], data);
       await queryClient.invalidateQueries({ queryKey: ["repo-tree", "list"] });
       await queryClient.invalidateQueries({ queryKey: ["repo-tree", "detail"] });
+      await queryClient.invalidateQueries({ queryKey: ["repo-tree", "commits"] });
     } catch {
       toast.error("Could not refresh");
     } finally {
@@ -120,10 +133,19 @@ export function ReposPanel({ theme, layout, workspaceId, tab }: Props) {
         </Pressable>
       </View>
       <TreeContext.Provider value={value}>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 4 }}>
+        <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingVertical: 4 }}>
           <Children dir={root} depth={0} repo={rootIsRepo ? { root, files: rootDetail.data?.files ?? {} } : null} />
         </ScrollView>
       </TreeContext.Provider>
+      <HistorySection
+        theme={theme}
+        compact={layout.compact}
+        repos={repos}
+        selectedRepoPath={selectedRepoPath}
+        onSelectRepo={(repoPath) => setState({ ...state, selectedRepo: repoPath })}
+        open={state.historyOpen !== false}
+        onToggleOpen={() => setState({ ...state, historyOpen: state.historyOpen === false })}
+      />
     </View>
   );
 }
@@ -168,7 +190,7 @@ function Row({ entry, depth, repo }: { entry: Entry; depth: number; repo: RepoCo
   return (
     <>
       <Pressable
-        onPress={() => (isDir ? tree.toggle(entry.path) : tree.openFile(entry.path))}
+        onPress={() => (isDir ? tree.toggle(entry.path, entry.isRepo) : tree.openFile(entry.path))}
         onLongPress={() => tree.copy(entry.path)}
         accessibilityRole="button"
         accessibilityLabel={entry.name}
@@ -297,4 +319,429 @@ function rowStyles(theme: Theme, compact: boolean) {
     branch: { fontSize: 12, marginRight: 4 },
     code: { fontSize: 12, fontWeight: "600" as const, width: 12, textAlign: "center" as const },
   };
+}
+
+function formatCommitTime24(timestampMs: number): string {
+  if (!timestampMs) return "";
+  const d = new Date(timestampMs);
+  const now = new Date();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) return `${hh}:${mm}`;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  return `${dd}/${mo} ${hh}:${mm}`;
+}
+
+function repoLabel(repo: RepoStatus): string {
+  return repo.rel === "." ? "root" : repo.rel;
+}
+
+function HistorySection({
+  theme,
+  compact,
+  repos,
+  selectedRepoPath,
+  onSelectRepo,
+  open,
+  onToggleOpen,
+}: {
+  theme: Theme;
+  compact: boolean;
+  repos: RepoStatus[];
+  selectedRepoPath: string | null;
+  onSelectRepo(repoPath: string): void;
+  open: boolean;
+  onToggleOpen(): void;
+}) {
+  const c = theme.colors;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [hoveredCommit, setHoveredCommit] = useState<CommitSummary | null>(null);
+  const [activeCommit, setActiveCommit] = useState<CommitSummary | null>(null);
+
+  const selected = repos.find((r) => r.path === selectedRepoPath) ?? repos[0] ?? null;
+  const commitsQuery = useRepoCommits(selected?.path ?? null, open && Boolean(selected));
+  const commits = commitsQuery.data?.commits ?? [];
+
+  return (
+    <View
+      style={{
+        flexShrink: 0,
+        maxHeight: open ? "48%" : undefined,
+        borderTopWidth: 1,
+        borderTopColor: c.border,
+        backgroundColor: c.surface0,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: compact ? 10 : 12,
+          paddingVertical: 6,
+          borderBottomWidth: open ? 1 : 0,
+          borderBottomColor: c.border,
+        }}
+      >
+        <Pressable
+          onPress={onToggleOpen}
+          accessibilityRole="button"
+          accessibilityLabel={open ? "Collapse History" : "Expand History"}
+          style={{ flexDirection: "row", alignItems: "center", gap: 4, outlineWidth: 0 } as unknown as ViewStyle}
+        >
+          <Icon name={open ? "ChevronDown" : "ChevronRight"} size={12} color={c.foregroundMuted} />
+          <Text style={{ fontSize: 10, letterSpacing: 0.8, fontWeight: "700", color: c.foregroundMuted }}>HISTORY</Text>
+        </Pressable>
+
+        {repos.length > 0 && selected ? (
+          <Pressable
+            onPress={() => setMenuOpen((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel="Select repository for commit history"
+            style={(state) => {
+              const hovered = (state as { hovered?: boolean }).hovered;
+              return {
+                flex: 1,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: c.border,
+                backgroundColor: hovered || menuOpen ? c.surface1 : c.surface0,
+                outlineWidth: 0,
+              } as unknown as ViewStyle;
+            }}
+          >
+            <Icon name="GitBranch" size={11} color={c.foregroundMuted} />
+            <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, color: c.foreground }}>
+              {repoLabel(selected)}
+            </Text>
+            <Icon name={menuOpen ? "ChevronUp" : "ChevronDown"} size={11} color={c.foregroundMuted} />
+          </Pressable>
+        ) : (
+          <Text style={{ flex: 1, fontSize: 12, color: c.foregroundMuted }} numberOfLines={1}>
+            No repos
+          </Text>
+        )}
+      </View>
+
+      {open && menuOpen && repos.length > 0 ? (
+        <ScrollView
+          style={{ maxHeight: 150, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.surface1 }}
+          contentContainerStyle={{ paddingVertical: 4 }}
+        >
+          {repos.map((repo) => {
+            const isSelected = repo.path === selected?.path;
+            return (
+              <Pressable
+                key={repo.path}
+                onPress={() => {
+                  onSelectRepo(repo.path);
+                  setMenuOpen(false);
+                }}
+                style={(state) => {
+                  const hovered = (state as { hovered?: boolean }).hovered;
+                  return {
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingHorizontal: compact ? 10 : 12,
+                    paddingVertical: 5,
+                    backgroundColor: isSelected ? c.surface2 : hovered ? c.surface0 : "transparent",
+                    outlineWidth: 0,
+                  } as unknown as ViewStyle;
+                }}
+              >
+                <Icon name="FolderGit2" size={12} color={isSelected ? c.accent : c.foregroundMuted} />
+                <Text
+                  numberOfLines={1}
+                  style={{ flex: 1, fontSize: 12, color: c.foreground, fontWeight: isSelected ? "600" : "400" }}
+                >
+                  {repoLabel(repo)}
+                </Text>
+                <Text numberOfLines={1} style={{ fontSize: 11, color: c.foregroundMuted }}>
+                  {repo.branch}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
+      {open ? (
+        <>
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingVertical: 3 }}>
+            {!selected ? (
+              <Text style={{ paddingHorizontal: 12, paddingVertical: 8, fontSize: 12, color: c.foregroundMuted }}>
+                No git repositories found.
+              </Text>
+            ) : commitsQuery.isLoading ? (
+              <View style={{ padding: 10 }}>
+                <Loading />
+              </View>
+            ) : commitsQuery.data?.error ? (
+              <Text style={{ paddingHorizontal: 12, paddingVertical: 8, fontSize: 12, color: c.statusDanger }}>
+                {commitsQuery.data.error}
+              </Text>
+            ) : commits.length === 0 ? (
+              <Text style={{ paddingHorizontal: 12, paddingVertical: 8, fontSize: 12, color: c.foregroundMuted }}>
+                No commits yet.
+              </Text>
+            ) : (
+              commits.map((commit) => (
+                <CommitRow
+                  key={commit.hash}
+                  theme={theme}
+                  compact={compact}
+                  commit={commit}
+                  onHoverChange={(hovering) =>
+                    setHoveredCommit((prev) => (hovering ? commit : prev?.hash === commit.hash ? null : prev))
+                  }
+                  onPress={() => setActiveCommit(commit)}
+                />
+              ))
+            )}
+          </ScrollView>
+
+          {hoveredCommit ? (
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: c.border,
+                backgroundColor: c.surface1,
+                paddingHorizontal: compact ? 10 : 12,
+                paddingVertical: 5,
+              }}
+            >
+              <Text numberOfLines={2} style={{ fontSize: 11, lineHeight: 15, color: c.foreground }}>
+                {hoveredCommit.subject}
+              </Text>
+            </View>
+          ) : null}
+        </>
+      ) : null}
+
+      <CommitModal
+        theme={theme}
+        repo={selected?.path ?? null}
+        repoName={selected ? repoLabel(selected) : ""}
+        commit={activeCommit}
+        onClose={() => setActiveCommit(null)}
+      />
+    </View>
+  );
+}
+
+function CommitRow({
+  theme,
+  compact,
+  commit,
+  onHoverChange,
+  onPress,
+}: {
+  theme: Theme;
+  compact: boolean;
+  commit: CommitSummary;
+  onHoverChange(hovering: boolean): void;
+  onPress(): void;
+}) {
+  const c = theme.colors;
+  const when = formatCommitTime24(commit.timestampMs);
+  const webTooltipProps = { title: `${commit.shortHash} · ${commit.author} — ${commit.subject}` } as Record<string, unknown>;
+  return (
+    <Pressable
+      onPress={onPress}
+      onHoverIn={() => onHoverChange(true)}
+      onHoverOut={() => onHoverChange(false)}
+      accessibilityRole="button"
+      accessibilityLabel={`${commit.shortHash}, ${when}, ${commit.author}, ${commit.subject}`}
+      {...webTooltipProps}
+      style={(state) => {
+        const hovered = (state as { hovered?: boolean }).hovered;
+        return {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingHorizontal: compact ? 10 : 12,
+          minHeight: compact ? 30 : 24,
+          backgroundColor: hovered || state.pressed ? c.surface1 : "transparent",
+          outlineWidth: 0,
+        } as unknown as ViewStyle;
+      }}
+    >
+      <Icon name="GitCommitHorizontal" size={12} color={c.foregroundMuted} />
+      <Text
+        style={{
+          fontSize: 12,
+          fontFamily: "monospace",
+          color: c.foreground,
+          flexShrink: 0,
+        }}
+        numberOfLines={1}
+      >
+        {commit.shortHash}
+      </Text>
+      <Text
+        style={{
+          fontSize: 11,
+          color: c.foregroundMuted,
+          fontVariant: ["tabular-nums"],
+          marginLeft: 8,
+          flexShrink: 0,
+        }}
+        numberOfLines={1}
+      >
+        {when}
+      </Text>
+      <Text
+        style={{
+          flex: 1,
+          fontSize: 11,
+          color: c.foregroundMuted,
+          textAlign: "right",
+        }}
+        numberOfLines={1}
+      >
+        {commit.author}
+      </Text>
+    </Pressable>
+  );
+}
+
+function CommitModal({
+  theme,
+  repo,
+  repoName,
+  commit,
+  onClose,
+}: {
+  theme: Theme;
+  repo: string | null;
+  repoName: string;
+  commit: CommitSummary | null;
+  onClose(): void;
+}) {
+  const c = theme.colors;
+  const toast = useToast();
+  const open = Boolean(commit && repo);
+  const detailQuery = useCommitDetail(repo, commit?.hash ?? null, open);
+  const detail = detailQuery.data;
+
+  return (
+    <Modal
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title={commit ? `${repoName} · ${commit.shortHash}` : "Commit"}
+      icon={<Icon name="GitCommitHorizontal" size={16} color={c.foreground} />}
+    >
+      <Modal.Content>
+        {commit ? (
+          <View style={{ gap: 12 }}>
+            <View style={{ gap: 4 }}>
+              <Text style={{ fontSize: 15, fontWeight: "600", color: c.foreground }}>{detail?.subject || commit.subject}</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                <Text style={{ fontSize: 12, color: c.foregroundMuted }}>
+                  {detail?.author || commit.author} · {formatCommitTime24(commit.timestampMs)}
+                </Text>
+                <Pressable
+                  onPress={() => void copyText(commit.hash).then(() => toast.show(`Copied ${commit.shortHash}`))}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    paddingHorizontal: 6,
+                    paddingVertical: 2,
+                    borderRadius: 4,
+                    backgroundColor: c.surface1,
+                    outlineWidth: 0,
+                  } as unknown as ViewStyle}
+                >
+                  <Text style={{ fontSize: 11, fontFamily: "monospace", color: c.foregroundMuted }}>{commit.hash.slice(0, 12)}</Text>
+                  <Icon name="Copy" size={11} color={c.foregroundMuted} />
+                </Pressable>
+              </View>
+            </View>
+
+            {detail?.body ? (
+              <Text style={{ fontSize: 13, lineHeight: 18, color: c.foreground }}>{detail.body}</Text>
+            ) : null}
+
+            {detailQuery.isLoading ? (
+              <Loading />
+            ) : detail?.error ? (
+              <Text style={{ fontSize: 12, color: c.statusDanger }}>{detail.error}</Text>
+            ) : detail ? (
+              <>
+                {detail.files.length > 0 ? (
+                  <View style={{ gap: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.6, color: c.foregroundMuted }}>
+                      {`FILES (${detail.files.length})`}
+                    </Text>
+                    <View style={{ borderRadius: 6, borderWidth: 1, borderColor: c.border, padding: 8, gap: 4, backgroundColor: c.surface1 }}>
+                      {detail.files.map((f) => (
+                        <View key={`${f.status}:${f.path}`} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: "700",
+                              fontFamily: "monospace",
+                              width: 16,
+                              color:
+                                f.status.startsWith("A")
+                                  ? c.statusSuccess
+                                  : f.status.startsWith("D")
+                                    ? c.statusDanger
+                                    : c.statusWarning,
+                            }}
+                          >
+                            {f.status}
+                          </Text>
+                          <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, fontFamily: "monospace", color: c.foreground }}>
+                            {f.path}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {detail.diff ? (
+                  <View style={{ gap: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.6, color: c.foregroundMuted }}>
+                      DIFF{detail.truncated ? " (TRUNCATED)" : ""}
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      style={{
+                        maxHeight: 340,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: c.border,
+                        backgroundColor: c.surface1,
+                        padding: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, lineHeight: 16, fontFamily: "monospace", color: c.foreground }}>
+                        {detail.diff}
+                      </Text>
+                    </ScrollView>
+                  </View>
+                ) : null}
+              </>
+            ) : null}
+          </View>
+        ) : null}
+      </Modal.Content>
+    </Modal>
+  );
 }
